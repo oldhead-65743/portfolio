@@ -217,7 +217,7 @@ def work_info(site, w):
         rows.append(['展示', '%s（%s）' % (e.get('name', ''), e.get('period', ''))])
         rows.append(['場所', place_from_venue(e.get('venue', ''))])
     rows += [list(r) for r in w.get('info', [])
-             if len(r) >= 1 and r[0] not in ('展示', '場所')]
+             if len(r) >= 2 and r[0] not in ('展示', '場所') and str(r[1]).strip()]
     return rows
 
 def resolve_now(site):
