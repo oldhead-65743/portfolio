@@ -17,6 +17,7 @@ export/
 
 # ローカル管理アプリ（公開しない）
 admin.py
+admin_local.json
 *.bat
 
 # InDesign ラベル流し込み用のローカルツール（公開しない）
