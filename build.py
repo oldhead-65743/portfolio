@@ -302,8 +302,8 @@ def page_index(site, works):
                "about": {"@type": "Person", "name": site['artist_ja'],
                          "alternateName": site['artist_en']}},
               dict({"@context": "https://schema.org"}, **person(site, PERSON_DESC))]
-    desc = ("美術作家 若尾 俊（SHUN WAKAO）のポートフォリオ。長野県安曇野を拠点に、"
-            "自然×科学×身体をテーマとしたインスタレーションを制作。代表作《水の囀り》《飴と潮騒》ほか。")
+    desc = ("美術作家 若尾 俊（SHUN WAKAO）のポートフォリオ。薬剤師でもある作家が東京・長野県安曇野を拠点に、"
+            "自然科学と古い技術、身体を用いて地域の生命力を立ち上げるインスタレーションを制作。")
     h = head(site, site['site_name'], desc, '', 'website', '/images/04-mizu/1.jpg', jsonld, pfx)
     slides = [sl for sl in site['slideshow'] if sl.get('slug') in works]
     imgs = []
