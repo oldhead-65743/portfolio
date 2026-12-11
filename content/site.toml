@@ -18,7 +18,7 @@ maintenance_label = "整備中"
 maintenance_note = "お問い合わせフォームは現在準備中です。ご連絡は当面 Instagram のメッセージよりお願いいたします。"
 
 [now_on_view]
-enabled = true
+enabled = false
 exhibition = "2026.09"
 link = "exhibitions.html"
 more = "詳しく見る →"
