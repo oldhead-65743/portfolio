@@ -681,6 +681,10 @@ def main():
         if w['published']:
             write('works/%s.html' % w['slug'], page_work(site, works, w))
     build_sitemap_robots(site, works)
+    # 独自ドメイン運用時は GitHub Pages 用の CNAME を自動生成（base_url から導出）
+    host = site['base_url'].split('//', 1)[-1].split('/', 1)[0]
+    if host and not host.endswith('github.io'):
+        write('CNAME', host + '\n')
     print('built: 5 + %d work pages | images resized: %d' % (len(works), nimg))
 
 if __name__ == '__main__':

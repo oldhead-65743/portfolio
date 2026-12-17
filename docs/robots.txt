@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://oldhead-65743.github.io/portfolio/sitemap.xml
+Sitemap: https://shunwakao.com/sitemap.xml

@@ -1,5 +1,5 @@
 # サイト全体設定（管理アプリが生成）。base_url を本番URLにして再ビルドすると OGP/canonical/sitemap が確定します。
-base_url = "https://oldhead-65743.github.io/portfolio"
+base_url = "https://shunwakao.com"
 google_verification = "brUbLHGwwq5DJDjAAkZYOG1Z2SY_Su3hBTD4HuJQnXY"
 site_name = "若尾 俊 SHUN WAKAO"
 artist_ja = "若尾 俊"
