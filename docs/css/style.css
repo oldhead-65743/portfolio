@@ -107,6 +107,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visib
 .now-on-view__more { font-size: 16px; font-weight: 700; white-space: nowrap; }
 .now-on-view__meta { flex: 1 0 100%; order: 4; font-size: 15px; line-height: 1.6; }
 .now { left: 0; top: calc(var(--u) * 10); width: calc(var(--u) * 500); min-height: 104px; z-index: 3; background: var(--paper); border: 2px solid var(--ink); }
+@media (min-width: 1081px) { .now:not(.now--empty) { padding-right: 56px; } }
 .now:hover { background: #e6eefb; }
 .now--empty { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-wrap: nowrap; border-style: dashed; }
 .now--empty svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--line); }
