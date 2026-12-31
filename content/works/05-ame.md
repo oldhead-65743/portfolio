@@ -43,6 +43,10 @@ caption = "現在の塩の道の道中（糸魚川、小谷、千国、木崎湖
 [[videos]]
 poster = "3.jpg"
 label = "映像（7分48秒）"
+
+[[audio]]
+label = "音声"
+file = ""
 +++
 
 ## 日本語

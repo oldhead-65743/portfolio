@@ -38,6 +38,10 @@ caption = "川の音を取っている様子のサイアノタイプ。"
 [[videos]]
 poster = "4.jpg"
 label = "映像（1分12秒）"
+
+[[audio]]
+label = "音声"
+file = ""
 +++
 
 ## 日本語

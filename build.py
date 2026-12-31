@@ -11,7 +11,8 @@ OUT = os.path.join(ROOT, 'docs')   # 配信ファイルの出力先（GitHub Pag
 FONTS = ('<link rel="preconnect" href="https://fonts.googleapis.com">\n'
          '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
          '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
-         'family=Noto+Sans+JP:wght@400;500&family=Noto+Serif+JP:wght@400;500&display=swap">')
+         'family=Barlow+Semi+Condensed:wght@400;500;600&family=M+PLUS+1+Code:wght@400;500&'
+         'family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">')
 
 def A(s):  # attribute value
     return str(s).replace('&', '&amp;').replace('"', '&quot;').replace('<', '&lt;')
@@ -19,6 +20,10 @@ def T(s):  # text node
     return str(s).replace('&', '&amp;').replace('<', '&lt;')
 def short_title(t):
     return t.split('〜')[0].strip()
+def title_html(t):
+    """副題（〜…〜）を分け、折り返すときは副題の前で折り返す。"""
+    head, sep, tail = str(t).partition(' 〜')
+    return T(head) + (' <span>%s</span>' % T('〜' + tail) if sep else '')
 
 # ---------- load data ----------
 def load():
@@ -48,6 +53,10 @@ def load():
 
 # ---------- images ----------
 def build_images(site, works):
+    if not os.path.isdir(os.path.join(ROOT, 'originals')):
+        # 元画像の無い環境（GitHub から取得しただけのフォルダ等）では公開済みの画像に触らない
+        print('originals/ が無いため画像の処理を省略しました')
+        return 0
     mx = int(site.get('image_max', 1800))
     vf = ("scale=w='min(%d,iw)':h='min(%d,ih)':"
           "force_original_aspect_ratio=decrease:force_divisible_by=2" % (mx, mx))
@@ -67,8 +76,47 @@ def build_images(site, works):
             n += 1
     return n
 
+def image_size(w, name):
+    """公開用 JPEG の幅と高さ（標準ライブラリだけで読む）。読めなければ 3:2 とみなす。"""
+    try:
+        with open(os.path.join(OUT, 'images', w['id'], name), 'rb') as f:
+            f.read(2)
+            while True:
+                b = f.read(1)
+                while b and b != b'\xff':
+                    b = f.read(1)
+                while b == b'\xff':
+                    b = f.read(1)
+                if not b:
+                    break
+                m, n = b[0], int.from_bytes(f.read(2), 'big')
+                if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+                    d = f.read(5)
+                    return int.from_bytes(d[3:5], 'big'), int.from_bytes(d[1:3], 'big')
+                f.seek(n - 2, 1)
+    except (OSError, IndexError):
+        pass
+    return 1800, 1200
+
 # ---------- shared html ----------
-def head(site, title, desc, path, ogtype, img_rel, jsonld, pfx):
+_CORNER = '<svg width="46" height="46" viewBox="0 0 46 46"><path d="M0 34H22V0M0 22H34V0"></path></svg>'
+_CENTER = ('<svg width="80" height="40" viewBox="0 0 80 40"><path d="M0 20H80M40 0V40"></path>'
+           '<circle cx="40" cy="20" r="10"></circle></svg>')
+TRIM = '  <div class="trim" aria-hidden="true">%s%s</div>' % (_CORNER * 4, _CENTER * 2)  # トンボ
+WAVE = ('<svg aria-hidden="true" viewBox="0 0 100 50" preserveAspectRatio="none" fill="none">'
+        '<path d="M10 0V50M20 0V50M30 0V50M40 0V50M50 0V50M60 0V50M70 0V50M80 0V50M90 0V50M0 10H100M0 20H100M0 30H100M0 40H100" '
+        'stroke="#8fb0e8" stroke-opacity="0.35" vector-effect="non-scaling-stroke"></path>'
+        '<path d="M0 25H100" stroke="#fbfbf8" stroke-width="2.5" vector-effect="non-scaling-stroke"></path></svg>')
+CROSS = ('<svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none">'
+         '<path d="M0 0L100 100M100 0L0 100" vector-effect="non-scaling-stroke"></path></svg>')
+PROCESS = ['#00a0e9', '#e4007f', '#fff100', '#231815', '#1d2088', '#009944', '#e60012', '#0a3a9e']
+SWATCHES = ''.join('<i style="background:%s"></i>' % c for c in PROCESS)
+
+def sel(label=''):
+    """編集ソフトの選択枠。label は枠の左上の札。"""
+    return '<span class="sel" aria-hidden="true"><i>%s</i></span>' % T(label)
+
+def head(site, title, desc, path, ogtype, img_rel, jsonld, pfx, cls=''):
     base = site['base_url'].rstrip('/')
     url = base + '/' + path
     img = base + img_rel
@@ -97,31 +145,34 @@ def head(site, title, desc, path, ogtype, img_rel, jsonld, pfx):
             '<meta name="twitter:description" content="%s">' % A(desc),
             '<meta name="twitter:image" content="%s">' % A(img),
             '<link rel="stylesheet" href="%s">' % css, '</head>', '<body>',
-            '<div class="page">']
+            '<div class="page%s">' % ((' ' + cls) if cls else ''), TRIM]
     return '\n'.join(out)
 
-def header(site, active, pfx):
+def header(site, active, pfx, extra=''):
     def item(href, label, key):
         cur = ' aria-current="page"' if key == active else ''
-        return '      <a href="%s%s"%s>%s</a>' % (pfx, href, cur, label)
+        return '        <a href="%s%s"%s>%s</a>' % (pfx, href, cur, label)
     return ('  <header class="site-header">\n'
-            '    <a class="brand" href="%sindex.html">\n'
-            '      <span class="brand__ja">%s</span>\n'
+            '    <a class="brand ws" href="%sindex.html">\n'
+            '      <span class="brand__ja vh">%s</span>\n'
             '      <span class="brand__en">%s</span>\n'
             '      <span class="brand__portfolio">%s</span>\n'
             '    </a>\n'
-            '    <nav class="nav" aria-label="メインメニュー">\n%s\n%s\n%s\n%s\n'
-            '    </nav>\n'
+            '    <div class="bar">\n'
+            '      <nav class="nav ws" aria-label="メインメニュー">\n%s\n%s\n%s\n%s\n'
+            '      </nav>\n%s'
+            '    </div>\n'
             '  </header>' % (pfx, T(site['artist_ja']), T(site['artist_en']),
                              T(site['portfolio_label']),
                              item('works.html', 'Works', 'works'),
                              item('exhibitions.html', 'Exhibitions', 'exhibitions'),
                              item('about.html', 'About', 'about'),
-                             item('contact.html', 'Contact', 'contact')))
+                             item('contact.html', 'Contact', 'contact'), extra))
 
 def footer(site):
-    return ('  <footer class="site-footer">\n    <span>%s</span>\n  </footer>\n'
-            '</div>' % T(site['copyright']))
+    return ('  <footer class="site-footer">\n    <div class="colorbar" aria-hidden="true">%s</div>\n'
+            '    <span>%s</span>\n  </footer>\n'
+            '</div>' % (SWATCHES, T(site['copyright'])))
 
 def person(site, desc=None):
     base = site['base_url'].rstrip('/')
@@ -150,25 +201,26 @@ def person(site, desc=None):
 
 PERSON_DESC = "長野県安曇野を拠点に、自然×科学×身体をテーマとしたインスタレーションを制作する美術作家。"
 
-def _banner(cfg, modifier=''):
-    if not cfg.get('enabled'):
-        return ''
-    cls = 'now-on-view' + ((' ' + modifier) if modifier else '')
-    return ('    <a class="%s" href="%s">\n'
+def _banner(cfg, modifier):
+    return ('    <a class="now-on-view w %s" href="%s">\n'
             '      <span class="now-on-view__label">%s</span>\n'
             '      <span class="now-on-view__title">%s</span>\n'
-            '      <span class="now-on-view__meta">%s</span>\n'
             '      <span class="now-on-view__more">%s</span>\n'
-            '    </a>' % (cls, A(cfg['link']), T(cfg['label']), T(cfg['title']),
-                         T(cfg['meta']), T(cfg['more'])))
+            '      <span class="now-on-view__meta">%s</span>\n'
+            '    </a>' % (modifier, A(cfg['link']), T(cfg['label']), T(cfg['title']),
+                         T(cfg['more']), T(cfg['meta'])))
 
 def now_group(site):
-    parts = [_banner(resolve_now(site) or {}),
-             _banner(resolve_upcoming(site) or {}, 'now-on-view--upcoming')]
-    parts = [p for p in parts if p]
-    if not parts:
-        return ''
-    return '    <div class="now-group">\n' + '\n'.join(parts) + '\n    </div>'
+    now, up = resolve_now(site), resolve_upcoming(site)
+    if now:
+        parts = [_banner(now, 'now ws')]
+    else:  # 開催中の展示が無いときは空き枠として残す
+        parts = ['    <a class="now-on-view w now now--empty ws" href="exhibitions.html">%s\n'
+                 '      <span class="now-on-view__label">NOW ON VIEW</span>\n'
+                 '      <span>現在開催中の展示はありません</span>\n    </a>' % CROSS]
+    if up:
+        parts.append(_banner(up, 'upcoming bt'))
+    return '\n'.join(parts)
 
 def ym_ja(s):
     """'2026.09' -> '2026年9月'（桁揃えなし）。変換できなければそのまま返す。"""
@@ -258,7 +310,7 @@ def resolve_upcoming(site):
 def _exh_box(cfg, modifier='', lang='ja'):
     if not cfg.get('enabled'):
         return ''
-    cls = 'exh-now' + ((' ' + modifier) if modifier else '')
+    cls = 'exh-now %s' % ((modifier + ' bt') if modifier else 'ws')
     en = (lang == 'en')
     if en:
         aria = 'Upcoming' if modifier else 'Now on view'
@@ -268,10 +320,10 @@ def _exh_box(cfg, modifier='', lang='ja'):
     meta = cfg.get('meta_en') if en and cfg.get('meta_en') else cfg.get('meta')
     links = []
     if cfg.get('work_link'):
-        links.append('<a href="%s">%s</a>'
+        links.append('<a class="box" href="%s">%s</a>'
                      % (A(cfg['work_link']), 'Work page →' if en else '作品ページ →'))
     if cfg.get('event_url'):
-        links.append('<a href="%s" target="_blank" rel="noopener">%s</a>'
+        links.append('<a class="box" href="%s" target="_blank" rel="noopener">%s</a>'
                      % (A(cfg['event_url']), 'Exhibition ↗' if en else '展覧会ページ ↗'))
     links_html = ''
     if links:
@@ -279,7 +331,7 @@ def _exh_box(cfg, modifier='', lang='ja'):
                       % '\n        '.join(links))
     return ('      <section class="%s" aria-label="%s">\n'
             '        <p class="exh-now__label">%s</p>\n'
-            '        <p class="exh-now__title">%s</p>\n'
+            '        <h2 class="exh-now__title">%s</h2>\n'
             '        <p class="exh-now__meta">%s</p>\n'
             '%s'
             '      </section>' % (cls, aria, T(cfg['label']), T(title),
@@ -294,6 +346,13 @@ def exh_now_group(site, lang='ja'):
     return '    <div class="exh-now-group">\n' + '\n'.join(parts) + '\n    </div>\n\n'
 
 # ---------- pages ----------
+# トップの校正刷り（小さな写真）の置き場所：[左, 上, 幅, 傾き, 重なり順]。1200px 幅での値。
+# スライドが 8 点より多いときは、残りを下の段に並べる。
+PROOFS = [(-26, 236, 146, -3, 3), (-34, 372, 118, 2, 1), (-20, 488, 134, -1, 3), (440, 748, 176, 1.5, 3),
+          (602, 800, 150, -4, 4), (744, 786, 206, 2, 3), (918, 822, 140, -2, 4), (1068, 782, 160, 3, 3),
+          (1010, 920, 130, 2, 4), (1130, 930, 120, -3, 4)]
+BARCODE = 'M0 0h2v10h-2zM3 0h1v10h-1zM6 0h1v10h-1zM11 0h2v10h-2zM14 0h3v10h-3zM18 0h1v10h-1zM22 0h2v10h-2zM27 0h1v10h-1zM29 0h1v10h-1zM33 0h2v10h-2zM36 0h3v10h-3zM40 0h3v10h-3zM44 0h1v10h-1zM46 0h3v10h-3zM52 0h2v10h-2zM55 0h3v10h-3zM59 0h1v10h-1zM63 0h2v10h-2zM66 0h1v10h-1zM68 0h1v10h-1zM72 0h2v10h-2zM77 0h1v10h-1zM79 0h2v10h-2zM84 0h3v10h-3zM88 0h1v10h-1zM90 0h1v10h-1zM94 0h2v10h-2zM99 0h1v10h-1zM103 0h3v10h-3zM107 0h2v10h-2zM110 0h1v10h-1zM113 0h2v10h-2zM117 0h3v10h-3zM121 0h1v10h-1zM125 0h1v10h-1zM129 0h2v10h-2zM132 0h1v10h-1zM136 0h3v10h-3zM140 0h2v10h-2zM143 0h1v10h-1zM145 0h3v10h-3zM149 0h2v10h-2zM154 0h1v10h-1zM158 0h1v10h-1zM161 0h2v10h-2zM165 0h2v10h-2zM170 0h3v10h-3zM174 0h1v10h-1zM176 0h2v10h-2z'  # Code 128「SHUNWAKAO.COM」
+
 def page_index(site, works):
     pfx = ''
     base = site['base_url'].rstrip('/')
@@ -304,38 +363,70 @@ def page_index(site, works):
               dict({"@context": "https://schema.org"}, **person(site, PERSON_DESC))]
     desc = ("美術作家 若尾 俊（SHUN WAKAO）のポートフォリオ。薬剤師でもある作家が東京・長野県安曇野を拠点に、"
             "自然科学と古い技術、身体を用いて地域の生命力を立ち上げるインスタレーションを制作。")
-    h = head(site, site['site_name'], desc, '', 'website', '/images/04-mizu/1.jpg', jsonld, pfx)
+    h = head(site, site['site_name'], desc, '', 'website', '/images/04-mizu/1.jpg', jsonld, pfx, 'page--top')
     slides = [sl for sl in site['slideshow'] if sl.get('slug') in works]
-    imgs = []
+    imgs, proofs = [], []
+    u = lambda n: 'calc(var(--u) * %s)' % n
     for i, sl in enumerate(slides):
         w = works[sl['slug']]
-        cls = ' is-active' if i == 0 else ''
-        imgs.append('      <img class="slideshow__img%s" src="images/%s/1.jpg" alt="%s" '
+        on = ' is-active' if i == 0 else ''
+        imgs.append('        <img class="slideshow__img%s" src="images/%s/1.jpg" alt="%s" data-slug="%s" '
                     'data-title="%s" data-year="%s" data-place="%s" data-href="works/%s.html">'
-                    % (cls, w['id'], A(sl['alt']), A(sl['title']), A(sl['year']),
+                    % (on, w['id'], A(sl['alt']), A(sl['slug']), A(sl['title']), A(sl['year']),
                        A(sl['place']), A(sl['slug'])))
-    dots = []
-    for i, sl in enumerate(slides):
-        cls = ' class="is-active"' if i == 0 else ''
-        dots.append('        <button type="button"%s data-dot aria-label="%sを表示">'
-                    '<span></span></button>' % (cls, A(short_title(sl['title']))))
+        x, y, wd, rot, z = PROOFS[i] if i < len(PROOFS) else (440 + (i - len(PROOFS)) * 110, 900, 104, 0, 2)
+        proofs.append('      <button type="button" class="proof w%s" data-proof aria-label="%sを表示" '
+                      'style="left:%s;top:%s;width:%s;z-index:%d;transform:rotate(%sdeg)">'
+                      '<span class="ht"><img src="images/%s/1.jpg" alt=""></span>'
+                      '<span class="proof__name">%s</span></button>'
+                      % (on, A(short_title(sl['title']).strip('《》')), u(x), u(y), u(wd), z, rot, w['id'],
+                         T(short_title(sl['title']).strip('《》'))))
     s0 = slides[0] if slides else {'title': '', 'year': '', 'place': '', 'slug': ''}
-    cap = ('<span class="slide-caption__title">%s</span>　%s　%s'
-           % (T(s0['title']), T(s0['year']), T(s0['place'])))
-    main = ['  <main class="main main--top">',
+    t0, sep, t1 = s0['title'].partition(' 〜')
+    tints = []
+    for n in range(100, -1, -10):
+        c = tuple(round(p + (q - p) * n / 100) for p, q in zip((251, 251, 248), (10, 58, 158)))
+        tints.append('<span><i style="background:rgb(%d,%d,%d)"></i>%d</span>' % (c + (n,)))
+    main = ['  <main class="main desk">',
+            '    <h1 class="vh">%s</h1>' % T(site['site_name']),
+            '    <div class="undrawn" aria-hidden="true"></div>',
             now_group(site),
-            '    <div class="slideshow" data-slideshow data-seconds="%d">' % int(site.get('slideshow_seconds', 6)),
+            '    <div class="caption w grab" data-frame="caption">',
+            '      <div class="note ws" data-note>',
+            '        <p class="caption__title"><span data-title>%s</span><span data-sub>%s</span></p>'
+            % (T(t0 + (' ' if sep else '')), T('〜' + t1 if sep else '')),
+            '        <p class="caption__year" data-year>%s</p>' % T(s0['year']),
+            '        <p class="caption__place" data-place>%s</p>' % T(s0['place']),
+            '      </div>', '    </div>',
+            '    <div class="monitor w grab ws" data-frame="monitor">' + sel('monitor'),
+            '      <div class="slideshow" data-slideshow data-seconds="%d">' % int(site.get('slideshow_seconds', 6)),
             '\n'.join(imgs),
-            '      <a class="slideshow__link" data-slide-link href="works/%s.html" aria-label="%sの作品ページを開く"></a>'
-            % (A(s0['slug']), A(short_title(s0['title']))),
-            '    </div>', '',
-            '    <div class="slide-bar">',
-            '      <p class="slide-caption" data-slide-caption>%s</p>' % cap,
-            '      <div class="dots">', '\n'.join(dots), '      </div>',
-            '    </div>', '  </main>']
-    main = '\n'.join(x for x in main if x != '')
-    return '\n'.join([h, header(site, None, pfx), main, footer(site),
-                      '<script src="js/slideshow.js"></script>', '</body>', '</html>', ''])
+            '        <div class="film film--tone"></div><div class="film film--grain" data-grain></div><div class="film film--lines"></div>',
+            '        <a class="slideshow__link" data-slide-link draggable="false" href="works/%s.html" aria-label="%sの作品ページを開く"></a>'
+            % (A(s0['slug']), A(s0['title'])),
+            '      </div>', '    </div>',
+            '    <div class="scope w grab bt" data-frame="scope">' + sel('scope'),
+            '      <div class="screen bt"><canvas data-scope role="img" aria-label="表示中の写真を上から下へ走査した、明暗の周波数の波形。左が低い周波数、右が高い周波数"></canvas></div>',
+            '    </div>',
+            '    <div class="input w grab ws" data-frame="input">' + sel('input'),
+            '      <canvas data-input role="img" aria-label="写真の横一列の明るさ"></canvas>',
+            '    </div>',
+            '    <div class="proofs">', '\n'.join(proofs), '    </div>',
+            '    <div class="log w grab bt" data-frame="log" aria-hidden="true">' + sel('log') + '<pre data-log></pre></div>',
+            '    <div class="sticker w grab" data-frame="sticker">',
+            '      <div class="sticker__body ws"><div class="sticker__inner">',
+            '        <canvas data-film width="800" height="176" role="img" aria-label="表示中の写真の明暗を濃淡の縞に置きかえた、可変濃度式の波形"></canvas>',
+            '        <div class="barcode"><svg aria-hidden="true" viewBox="0 0 178 10" preserveAspectRatio="none"><path d="%s"></path></svg><span>SHUNWAKAO.COM</span></div>' % BARCODE,
+            '      </div></div>', '    </div>',
+            '    <div class="tints w" aria-hidden="true">%s</div>' % ''.join(tints),
+            '    <div class="colorstrip w" aria-hidden="true">%s</div>' % SWATCHES,
+            '    <svg class="register w" aria-hidden="true" width="60" height="60" viewBox="0 0 60 60" fill="none" stroke="#062a78" stroke-width="1.5"><path d="M0 30H60M30 0V60"></path><circle cx="30" cy="30" r="17"></circle><circle cx="30" cy="30" r="8" fill="#062a78"></circle><path d="M22 30H38M30 22V38" stroke="#fbfbf8"></path></svg>',
+            '  </main>']
+    motion = ('      <button type="button" class="motion ws" data-motion aria-pressed="true">'
+              '<span>Motion on</span><i aria-hidden="true"></i></button>\n')
+    return '\n'.join([h, header(site, None, pfx, motion), '\n'.join(main), footer(site),
+                      '<script src="js/signal.js"></script>', '<script src="js/top.js"></script>',
+                      '</body>', '</html>', ''])
 
 def page_works(site, works):
     pfx = ''
@@ -347,16 +438,15 @@ def page_works(site, works):
                    {"@type": "ListItem", "position": i + 1,
                     "item": {"@type": "VisualArtwork", "name": w['title']}}
                    for i, w in enumerate(order)]}}]
-    desc = ("若尾 俊の作品一覧。《風の花》《祈りより出づ》《飴と潮騒》《水の囀り》"
-            "《川を診る》《Snow Cradle》《科学と芸術》の7作品。")
+    desc = '若尾 俊の作品一覧。%sの%d作品。' % (''.join('《%s》' % w['short'] for w in order), len(order))
     cards = []
     for w in order:
         a0 = w['photos'][0]['alt']
-        cards.append('      <a class="work-card" href="works/%s.html">\n'
+        cards.append('      <a class="work-card ws" href="works/%s.html">\n'
                      '        <img src="images/%s/1.jpg" alt="%s">\n'
-                     '        <span class="work-card__title">《%s》</span>\n'
-                     '        <span class="work-card__meta">%s　%s</span>\n'
-                     '      </a>' % (w['slug'], w['id'], A(a0), T(w['title']),
+                     '        <span class="work-card__title">%s</span>\n'
+                     '        <span class="work-card__meta"><b>%s</b>　%s</span>\n'
+                     '      </a>' % (w['slug'], w['id'], A(a0), title_html('《%s》' % w['title']),
                                      T(w['year']), T(w['materials'])))
     main = ('  <main class="main main--works">\n'
             '    <h1 class="page-title">Works</h1>\n'
@@ -380,72 +470,99 @@ def page_work(site, works, w):
     h = head(site, '%s ｜ 若尾 俊 SHUN WAKAO' % w['title'], w['summary'],
              'works/%s.html' % w['slug'], 'article', '/images/%s/1.jpg' % w['id'], [art], pfx)
     p0 = w['photos'][0]
+    size = [image_size(w, ph['file']) for ph in w['photos']]
+    many = len(w['photos']) > 1
     thumbs = []
     for i, ph in enumerate(w['photos'], 1):
-        thumbs.append('        <button type="button" data-thumb data-full="../images/%s/%s" '
+        thumbs.append('        <button type="button"%s data-thumb data-full="../images/%s/%s" data-w="%d" data-h="%d" '
                       'data-alt="%s" data-caption="%s" aria-label="%d枚目の写真を表示">'
-                      '<img src="../images/%s/%s" alt="%s"></button>'
-                      % (w['id'], ph['file'], A(ph['alt']), A(ph['caption']), i,
-                         w['id'], ph['file'], A(ph['alt'])))
-    info = '\n'.join('        <dt>%s</dt><dd>%s</dd>' % (T(k), T(v))
+                      '<span class="ht"><img src="../images/%s/%s" alt=""></span></button>'
+                      % ((' class="is-active"' if i == 1 else '', w['id'], ph['file']) + size[i - 1] +
+                         (A(ph['alt']), A(ph['caption']), i, w['id'], ph['file'])))
+    info = '\n'.join('        <div><dt>%s</dt><dd>%s</dd></div>' % (T(k), T(v))
                      for k, v in work_info(site, w))
-    ja = '\n'.join('        <p>　%s</p>' % T(p) for p in w['st_ja'])
+    ja = '\n'.join('        <p>%s</p>' % T(p) for p in w['st_ja'])
     en = '\n'.join('        <p>%s</p>' % T(p) for p in w['st_en'])
-    videos = ''
-    if w.get('videos'):
-        figs = []
-        style = ' style="max-width: 552px"' if len(w['videos']) == 1 else ''
-        for v in w['videos']:
-            figs.append('      <figure class="video"%s>\n'
-                        '        <div class="video__frame">\n'
-                        '          <img src="../images/%s/%s" alt="%s">\n'
-                        '          <span>映像埋め込み予定</span>\n'
-                        '        </div>\n'
-                        '        <figcaption>%s</figcaption>\n'
-                        '      </figure>' % (style, w['id'], v['poster'],
-                                             A(v['label']), T(v['label'])))
-        videos = ('\n    <section class="videos" aria-label="映像">\n%s\n    </section>\n'
-                  % '\n'.join(figs))
+    figs = []
+    for v in w.get('videos') or []:
+        figs.append('      <figure class="video">\n'
+                    '        <div class="video__frame">\n'
+                    '          <img src="../images/%s/%s" alt="">%s\n'
+                    '          <span class="pending">映像埋め込み予定</span>\n'
+                    '        </div>\n'
+                    '        <figcaption><span>%s</span></figcaption>\n'
+                    '      </figure>' % (w['id'], v['poster'], CROSS, T(v['label'])))
+    # 音声：[[audio]] の file に docs/audio/ に置いたファイル名を書くと再生できる。空なら予定枠。
+    playable = False
+    for a in w.get('audio') or []:
+        src = a.get('file', '')
+        playable = playable or bool(src)
+        label = a.get('label', '音声')
+        figs.append('      <figure class="audio"%s>\n'
+                    '        <div class="audio__body bt">\n'
+                    '          <div class="screen bt">%s</div>\n'
+                    '          <div class="audio__bar">\n'
+                    '            <button type="button" class="audio__play" aria-label="%s"%s>'
+                    '<svg class="play" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>'
+                    '<svg class="pause" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg></button>\n'
+                    '            <input class="audio__seek" type="range" min="0" max="1000" value="0" aria-label="再生位置"%s>\n'
+                    '            <span class="audio__time">0:00</span>\n'
+                    '          </div>\n%s'
+                    '        </div>\n'
+                    '        <figcaption><span>%s</span></figcaption>\n'
+                    '      </figure>'
+                    % (' data-audio' if src else '',
+                       '<canvas aria-hidden="true"></canvas>' if src else WAVE + '<span class="pending">音声埋め込み予定</span>',
+                       '音声を再生' if src else '音声を再生（準備中）', '' if src else ' disabled', '' if src else ' disabled',
+                       '          <audio preload="metadata" src="../audio/%s"></audio>\n' % A(src) if src else '', T(label)))
+    media = ''
+    if figs:
+        media = ('\n    <section class="media" aria-label="映像と音声">\n%s\n    </section>\n' % '\n'.join(figs))
     pager = ['    <nav class="work-pager" aria-label="前後の作品">']
     if older:
-        pager.append('      <a href="%s.html">← 《%s》</a>' % (older['slug'], T(older['short'])))
-    pager.append('      <a class="work-pager__index" href="../works.html">作品一覧</a>')
+        pager.append('      <a class="box" href="%s.html">← 《%s》</a>' % (older['slug'], T(older['short'])))
+    pager.append('      <a class="box" href="../works.html">作品一覧</a>')
     if newer:
-        pager.append('      <a href="%s.html">《%s》 →</a>' % (newer['slug'], T(newer['short'])))
+        pager.append('      <a class="box" href="%s.html">《%s》 →</a>' % (newer['slug'], T(newer['short'])))
     pager.append('    </nav>')
+    arrow = ('          <button type="button" class="viewer__nav viewer__nav--%s" data-viewer-%s aria-label="%s">'
+             '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="%s"></path></svg></button>\n')
+    nav = (arrow % ('prev', 'prev', '前の写真', 'M15 5l-7 7 7 7') + arrow % ('next', 'next', '次の写真', 'M9 5l7 7-7 7')) if many else ''
+    mark = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M0 19H14M19 0V14"></path></svg>'
     main = ('  <main class="main main--detail">\n'
             '    <section class="viewer" data-viewer aria-label="写真">\n'
-            '      <div class="viewer__stage">\n'
-            '        <img class="viewer__img" data-viewer-img src="../images/%s/%s" alt="%s">\n'
-            '        <button type="button" class="viewer__nav viewer__nav--prev" data-viewer-prev aria-label="前の写真">\n'
-            '          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>\n'
-            '        </button>\n'
-            '        <button type="button" class="viewer__nav viewer__nav--next" data-viewer-next aria-label="次の写真">\n'
-            '          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>\n'
-            '        </button>\n'
+            '      <div class="viewer__frame ws"><span class="sel" aria-hidden="true"><i data-viewer-tag>photo 1/%d %d×%d</i></span>\n'
+            '        <div class="viewer__stage">\n'
+            '          <div class="viewer__photo" data-viewer-photo style="--r:%.4f"><img class="viewer__img" data-viewer-img src="../images/%s/%s" alt="%s">%s</div>\n'
+            '%s'
+            '        </div>\n'
+            '        <canvas class="viewer__density" data-viewer-density width="1440" height="4" aria-hidden="true"></canvas>\n'
             '      </div>\n'
             '      <div class="viewer__bar">\n'
-            '        <p class="viewer__caption" data-viewer-caption>%s</p>\n'
+            '        <p class="viewer__caption"><span data-viewer-caption>%s</span></p>\n'
             '        <p class="viewer__counter" data-viewer-counter>1 / %d</p>\n'
             '      </div>\n'
-            '      <div class="thumbs">\n%s\n      </div>\n'
+            '      <div class="thumbs"%s>\n%s\n      </div>\n'
             '    </section>\n\n'
             '    <section class="work-head">\n'
-            '      <div class="work-head__title-group">\n'
+            '      <div class="work-head__title-group note ws">\n'
             '        <h1 class="work-head__title">%s</h1>\n'
             '        <p class="work-head__year">%s</p>\n'
             '      </div>\n'
-            '      <dl class="work-meta">\n%s\n      </dl>\n'
+            '      <dl class="work-meta sheet ws">\n%s\n      </dl>\n'
             '    </section>\n\n'
-            '    <section class="statement">\n'
+            '    <section class="statement sheet sheet--text ws">\n'
             '      <div class="statement__ja">\n%s\n      </div>\n'
             '      <div class="statement__en" lang="en">\n%s\n      </div>\n'
             '    </section>\n%s\n%s\n  </main>'
-            % (w['id'], p0['file'], A(p0['alt']), T(p0['caption']), len(w['photos']),
-               '\n'.join(thumbs), T(w['title']), T(w['year']), info, ja, en, videos,
-               '\n'.join(pager)))
-    return '\n'.join([h, header(site, 'works', pfx), main, footer(site),
-                      '<script src="../js/viewer.js"></script>', '</body>', '</html>', ''])
+            % (len(w['photos']), size[0][0], size[0][1], size[0][0] / size[0][1],
+               w['id'], p0['file'], A(p0['alt']), mark * 4, nav, T(p0['caption']), len(w['photos']),
+               '' if many else ' hidden', '\n'.join(thumbs), title_html(w['title']), T(w['year']),
+               info, ja, en, media, '\n'.join(pager)))
+    js = ['<script src="../js/signal.js"></script>', '<script src="../js/viewer.js"></script>']
+    if playable:
+        js.append('<script src="../js/audio.js"></script>')
+    return '\n'.join([h, header(site, 'works', pfx), main, footer(site)] + js + ['</body>', '</html>', ''])
 
 def page_exhibitions(site, works):
     pfx = ''
@@ -479,11 +596,11 @@ def page_exhibitions(site, works):
         for e in site['exhibitions']:
             if en:
                 d, name = date_en(e['date']), e.get('name_en', e['name'])
-                venue, links = e.get('venue_en', e['venue']), ''
+                venue, links = T(e.get('venue_en', e['venue'])), ''
             else:
                 d, name = ym_ja(e['date']), e['name']
-                venue = e['venue'] + '　' + e.get('period', '')
-                links = '　'.join(wlink(s) for s in e['works'])
+                venue = T(e['venue']) + ('<br>' + T(e['period']) if e.get('period') else '')
+                links = ''.join(wlink(s) for s in e['works'])
             out.append('      <div class="exh-row">\n'
                        '        <span class="exh-row__date">%s</span>\n'
                        '        <div class="exh-row__body">\n'
@@ -491,7 +608,7 @@ def page_exhibitions(site, works):
                        '          <span class="exh-row__venue">%s</span>\n'
                        '          <span class="exh-row__works">%s</span>\n'
                        '        </div>\n'
-                       '      </div>' % (T(d), T(name), T(venue), links))
+                       '      </div>' % (T(d), T(name), venue, links))
         return '\n\n'.join(out)
     ws, aw = site.get('workshop', []), site.get('award', [])
     def panel(lang, hidden):
@@ -506,20 +623,20 @@ def page_exhibitions(site, works):
                 d = date_en(it['date']) if en else ym_ja(it['date'])
                 t = it.get('text_en', it['text']) if en else it['text']
                 rows.append('        <div class="exh-mini">\n'
-                            '          <span class="exh-mini__date">%s</span>\n          <span>%s</span>\n'
-                            '        </div>' % (T(d), T(t)))
+                            '          <span class="exh-mini__date">%s</span>\n          <span class="exh-mini__text">%s</span>\n'
+                            '        </div>' % (T(d), ''.join('<span>%s</span>' % T(x) for x in t.split('　'))))
             return '\n'.join(rows)
         return ('      <div class="exh-lang" data-lang="%s" lang="%s"%s>\n'
                 '%s'
-                '    <section class="exh-section">\n'
+                '    <section class="exh-section sheet sheet--text ws">\n'
                 '      <h2 class="exh-section__title">%s</h2>\n\n%s\n'
                 '    </section>\n\n'
                 '    <div class="exh-cols">\n'
-                '      <section class="exh-col">\n'
+                '      <section class="exh-col sheet ws">\n'
                 '        <h2 class="exh-section__title">%s</h2>\n'
                 '%s\n'
                 '      </section>\n\n'
-                '      <section class="exh-col">\n'
+                '      <section class="exh-col sheet ws">\n'
                 '        <h2 class="exh-section__title">%s</h2>\n'
                 '%s\n'
                 '      </section>\n'
@@ -530,7 +647,7 @@ def page_exhibitions(site, works):
     main = ('  <main class="main main--exh">\n'
             '    <div class="about-head">\n'
             '      <h1 class="page-title">Exhibitions</h1>\n'
-            '      <div class="lang-toggle" role="group" aria-label="表示言語 / Language" data-lang-toggle>\n'
+            '      <div class="lang-toggle ws" role="group" aria-label="表示言語 / Language" data-lang-toggle>\n'
             '        <button type="button" data-lang="ja" aria-pressed="true">日本語</button>\n'
             '        <button type="button" data-lang="en" aria-pressed="false">English</button>\n'
             '      </div>\n'
@@ -554,32 +671,32 @@ def page_about(site):
     jsonld = [{"@context": "https://schema.org", "@type": "ProfilePage",
                "mainEntity": person(site, about_desc)}]
     def lang_block(lang, bio, cv, head_label, link_label, hidden):
-        bios = '\n'.join('          <p>%s%s</p>' % ('　' if lang == 'ja' else '', T(p)) for p in bio)
-        rows = '\n'.join('              <span class="about-cv__d">%s</span><span>%s</span>'
+        bios = '\n'.join('          <p>%s</p>' % T(p) for p in bio)
+        rows = '\n'.join('              <div class="about-cv__row"><span class="about-cv__d">%s</span><span>%s</span></div>'
                          % (T(ym_ja(a) if lang == 'ja' else a), T(b)) for a, b in cv)
         hid = ' hidden' if hidden else ''
         aria_bio = '略歴' if lang == 'ja' else 'Biography'
         aria_cv = '学歴・職歴' if lang == 'ja' else 'Education / Career'
         return ('      <div class="about-lang" data-lang="%s" lang="%s"%s>\n'
-                '        <section class="about-bio" aria-label="%s">\n%s\n        </section>\n'
-                '        <section class="about-cv" aria-label="%s">\n'
+                '        <section class="about-bio sheet sheet--text ws" aria-label="%s">\n%s\n        </section>\n'
+                '        <section class="about-cv sheet ws" aria-label="%s">\n'
                 '          <div class="about-cv__group">\n'
                 '            <h2 class="about-cv__head">%s</h2>\n'
                 '            <div class="about-cv__rows">\n%s\n            </div>\n'
                 '          </div>\n'
-                '          <a class="about-exh-link" href="exhibitions.html">%s</a>\n'
                 '        </section>\n'
+                '        <a class="about-exh-link box" href="exhibitions.html">%s</a>\n'
                 '      </div>' % (lang, lang, hid, aria_bio, bios, aria_cv,
                                   T(head_label), rows, T(link_label)))
     ja = lang_block('ja', ab['bio_ja'], ab['cv_ja'], ab['cv_head_ja'], ab['exh_link_ja'], False)
     en = lang_block('en', ab['bio_en'], ab['cv_en'], ab['cv_head_en'], ab['exh_link_en'], True)
     main = ('  <main class="main main--about">\n'
             '    <div class="about-head">\n'
-            '      <div class="about-name">\n'
+            '      <h1 class="about-name">\n'
             '        <span class="about-name__ja">%s</span>\n'
             '        <span class="about-name__en">%s</span>\n'
-            '      </div>\n'
-            '      <div class="lang-toggle" role="group" aria-label="表示言語" data-lang-toggle>\n'
+            '      </h1>\n'
+            '      <div class="lang-toggle ws" role="group" aria-label="表示言語" data-lang-toggle>\n'
             '        <button type="button" data-lang="ja" aria-pressed="true">日本語</button>\n'
             '        <button type="button" data-lang="en" aria-pressed="false">English</button>\n'
             '      </div>\n'
@@ -604,7 +721,7 @@ def page_contact(site):
     maint = bool(cc.get('maintenance'))
     intro = (T(cc.get('maintenance_note', '')) if maint else T(site['contact_intro']))
     dis = ' disabled' if maint else ''
-    form = ('    <form class="contact-form%s">\n'
+    form = ('    <form class="contact-form sheet sheet--text ws">%s\n'
             '      <div class="contact-field">\n'
             '        <label for="c-name">お名前 Name</label>\n'
             '        <input id="c-name" name="name" type="text" autocomplete="name"%s>\n'
@@ -619,34 +736,30 @@ def page_contact(site):
             '      </div>\n'
             '      <button type="button" class="contact-submit"%s>送信する</button>\n'
             '    </form>'
-            % ((' is-maintenance' if maint else ''), dis, dis, dis, dis))
+            % (CROSS if maint else '', dis, dis, dis, dis))
     if maint:
-        form = ('    <div class="contact-form-wrap">\n'
+        form = ('    <div class="contact-form-wrap is-maintenance">' + sel('form disabled') + '\n'
                 '%s\n'
-                '      <div class="contact-cover" role="status">\n'
-                '        <span class="contact-cover__badge">%s</span>\n'
-                '      </div>\n'
+                '      <p class="contact-cover note ws" role="status"><span>%s</span></p>\n'
                 '    </div>' % (form, T(cc.get('maintenance_label', '整備中'))))
+    sns = ('    <a class="contact-sns bt" href="%s" target="_blank" rel="noopener" aria-label="Instagram %s（別タブで開く）">\n'
+           '      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4"></circle><circle cx="17.5" cy="6.5" r="0.8" fill="currentColor"></circle></svg>\n'
+           '      <span class="contact-sns__label">Instagram</span><span>%s</span>\n'
+           '    </a>' % (A(ig), A(igh), T(igh)))
     main = ('  <main class="main main--contact">\n'
             '    <div class="contact-intro">\n'
             '      <h1 class="page-title">Contact</h1>\n'
-            '      <p>%s</p>\n'
+            '      <p><span>%s</span></p>\n'
             '    </div>\n\n'
+            '%s\n\n'
             '    <!--\n'
             '      TODO: 送信先が未確定です。Formspree 等に接続する場合は、\n'
             '      1) 下の <form> に action="https://formspree.io/f/xxxxxxxx" method="POST" を設定し、\n'
             '      2) 送信ボタンを type="button" から type="submit" に変更し、\n'
             '      3) site.toml の [contact] maintenance を false にしてください。\n'
             '    -->\n'
-            '%s\n\n'
-            '    <div class="contact-sns">\n'
-            '      <span class="contact-sns__label">Instagram</span>\n'
-            '      <a href="%s" target="_blank" rel="noopener" aria-label="Instagram %s（別タブで開く）">\n'
-            '        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"></rect><circle cx="12" cy="12" r="4"></circle><circle cx="17.5" cy="6.5" r="0.8" fill="currentColor"></circle></svg>\n'
-            '        %s\n'
-            '      </a>\n'
-            '    </div>\n  </main>'
-            % (intro, form, A(ig), A(igh), T(igh)))
+            '%s\n'
+            '  </main>' % (intro, sns, form))
     h = head(site, 'Contact ｜ 若尾 俊 SHUN WAKAO', desc, 'contact.html', 'website',
              '/images/04-mizu/1.jpg', jsonld, pfx)
     return '\n'.join([h, header(site, 'contact', pfx), main, footer(site), '</body>', '</html>', ''])
